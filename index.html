@@ -99,6 +99,7 @@
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M11 8v8M15 8v8M18 8v8"/></svg>
       Scan barcode
     </button>
+    <button class="ghost" style="margin-top:10px;" onclick="startLinkMode()">Link barcodes (setup — logs nothing)</button>
     <input type="search" id="q" placeholder="Or search products…" oninput="renderList()">
     <div class="list" id="list"></div>
   </section>
@@ -168,7 +169,7 @@
 </div>
 
 <script>
-var S = { mode:'sale', products:[], staff:[], cur:null, qty:1, who:null, pin:'', last:null, scanner:null, busy:false };
+var S = { mode:'sale', products:[], staff:[], cur:null, qty:1, who:null, pin:'', last:null, scanner:null, busy:false, linkMode:false };
 
 function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
 function $(id) { return document.getElementById(id); }
@@ -177,7 +178,7 @@ function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return {'&
 function show(id) {
   ['pinScreen','loading','home','scanner','unknown','product','done'].forEach(function (s) { $(s).classList.toggle('hide', s !== id); });
   if (id !== 'scanner') stopScan();
-  if (id === 'home') { $('q').value = ''; renderList(); }
+  if (id === 'home') { S.linkMode = false; $('q').value = ''; renderList(); }
   hideErr();
   window.scrollTo(0, 0);
 }
@@ -315,7 +316,8 @@ function formats() {
 }
 function startScan() {
   show('scanner');
-  $('scanMsg').className = 'msg info'; $('scanMsg').textContent = 'Point the camera at the barcode.';
+  $('scanMsg').className = 'msg info';
+  $('scanMsg').textContent = S.linkMode ? 'Linking barcodes — nothing gets logged. Point the camera at a barcode.' : 'Point the camera at the barcode.';
   if (typeof Html5Qrcode === 'undefined') { scanFail('Scanner did not load. Use "Take photo instead" or search.'); return; }
   try {
     S.scanner = new Html5Qrcode('reader', { formatsToSupport: formats(), verbose: false });
@@ -345,6 +347,7 @@ function norm(c) { return String(c || '').replace(/\s+/g, '').replace(/^0+/, '')
 function handleCode(code) {
   var n = norm(code);
   var i = S.products.findIndex(function (p) { return p.barcode && norm(p.barcode) === n; });
+  if (i > -1 && S.linkMode) { linkResult('Already linked', 'That barcode is ' + S.products[i].name + '.'); return; }
   if (i > -1) { pick(i); return; }
   S.pendingCode = String(code).replace(/\s+/g, '');
   $('unkCode').textContent = S.pendingCode;
@@ -358,9 +361,20 @@ function linkTo(i) {
   S.busy = true;
   call('linkBarcode', { barcode:S.pendingCode, productName:p.name, pin:S.pin }).then(function (prods) {
     S.busy = false; S.products = prods;
+    if (S.linkMode) { linkResult('Linked', p.name); return; }
     var j = prods.findIndex(function (x) { return x.name === p.name; });
     pick(j);
   }).catch(function (m) { S.busy = false; err(m); });
+}
+
+function startLinkMode() { S.linkMode = true; startScan(); }
+function linkResult(title, sub) {
+  var linked = S.products.filter(function (p) { return p.barcode; }).length;
+  $('dTitle').textContent = title;
+  $('dSub').textContent = sub + ' · ' + linked + ' of ' + S.products.length + ' products linked';
+  $('undoLink').classList.add('hide');
+  ['pinScreen','loading','home','scanner','unknown','product','done'].forEach(function (s) { $(s).classList.toggle('hide', s !== 'done'); });
+  hideErr();
 }
 
 init();
