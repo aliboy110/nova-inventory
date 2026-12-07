@@ -52,6 +52,16 @@
   .pr { font-size:13px; font-weight:700; color:var(--ink); }
   .bigprice { font-size:30px; font-weight:800; margin:6px 0 2px; }
   .bigprice.none { font-size:15px; font-weight:600; color:var(--muted); }
+  .charge { margin-top:16px; padding:14px; border:1px solid var(--line); border-radius:12px; background:#fafbfc; }
+  .charge .row1 { display:flex; justify-content:space-between; align-items:center; }
+  .charge .amt { font-size:22px; font-weight:800; }
+  .charge .why { font-size:13px; color:var(--warn); font-weight:600; }
+  .adjbtn { border:0; background:none; color:var(--sale); font-weight:700; font-size:15px; padding:6px 0; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+  .chips button { padding:10px 12px; border-radius:10px; border:1px solid var(--line); background:#fff; font-size:14px; font-weight:600; color:var(--ink); }
+  .chips button.on { border-color:var(--sale); background:var(--sale-bg); color:var(--sale); }
+  .inrow { display:flex; gap:8px; margin-top:10px; }
+  .inrow input { flex:1; min-width:0; padding:12px; font-size:16px; border:1px solid var(--line); border-radius:10px; background:#fff; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; }
   .pname { font-size:21px; font-weight:700; margin:2px 0 4px; }
   .lbl { font-size:13px; font-weight:600; color:var(--muted); margin:18px 0 8px; }
@@ -152,6 +162,24 @@
         <button onclick="bump(1)" aria-label="More">+</button>
       </div>
 
+      <div class="charge" id="chargeBox">
+        <div class="row1">
+          <div><div class="sub">Charge</div><div class="amt" id="chargeAmt"></div><div class="why" id="chargeWhy"></div></div>
+          <button class="adjbtn" id="adjToggle" onclick="toggleAdj()">Adjust price</button>
+        </div>
+        <div id="adjPanel" class="hide">
+          <div class="chips" id="chips">
+            <button data-t="full" onclick="setAdj('full')">Full price</button>
+            <button data-t="p10" onclick="setAdj('pct',10)">10% off</button>
+            <button data-t="p20" onclick="setAdj('pct',20)">20% off</button>
+            <button data-t="free" onclick="setAdj('free')">Free / sample</button>
+            <button data-t="custom" onclick="setAdj('custom')">Custom</button>
+          </div>
+          <div class="inrow hide" id="customRow"><input id="customAmt" type="number" inputmode="decimal" min="0" step="0.01" placeholder="Total to charge, e.g. 120" oninput="S.adj.custom=this.value; renderCharge()"></div>
+          <div class="inrow"><input id="adjNote" type="text" maxlength="120" placeholder="Reason (optional), e.g. staff discount"></div>
+        </div>
+      </div>
+
       <div class="lbl">Who's logging this?</div>
       <div class="staff" id="staff"></div>
       <div class="tiny" id="noStaff"></div>
@@ -179,11 +207,11 @@
 </div>
 
 <script>
-var S = { mode:'sale', products:[], staff:[], cur:null, qty:1, who:null, pin:'', last:null, scanner:null, busy:false, linkMode:false };
+var S = { mode:'sale', products:[], staff:[], cur:null, qty:1, who:null, pin:'', last:null, scanner:null, busy:false, linkMode:false, adj:{t:'full'} };
 
 function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
 function $(id) { return document.getElementById(id); }
-function money(v) { return (v === null || v === undefined || v === '' || isNaN(Number(v))) ? '' : '$' + Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 }); }
+function money(v) { return (v === null || v === undefined || v === '' || isNaN(Number(v))) ? '' : '$' + Number(v).toLocaleString('en-US', Number(v) % 1 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumFractionDigits: 0 }); }
 function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 
 function show(id) {
@@ -274,6 +302,12 @@ function pick(i) {
   $('pCat').textContent = p.category;
   $('pPrice').textContent = money(p.price) || 'No price set';
   $('pPrice').className = 'bigprice' + (money(p.price) ? '' : ' none');
+  S.adj = money(p.price) ? { t:'full' } : { t:'custom', custom:'' };
+  $('customAmt').value = ''; $('adjNote').value = '';
+  $('adjPanel').classList.toggle('hide', !!money(p.price));
+  $('adjToggle').textContent = money(p.price) ? 'Adjust price' : 'Hide';
+  $('chargeBox').classList.toggle('hide', S.mode === 'restock');
+  renderCharge();
   $('pStock').outerHTML = stockPill(p).replace('<span ', '<span id="pStock" ');
   $('qty').textContent = 1;
   $('qtyLbl').textContent = S.mode === 'restock' ? 'Quantity received' : 'Quantity';
@@ -288,6 +322,33 @@ function pick(i) {
 function bump(d) {
   S.qty = Math.max(1, Math.min(500, S.qty + d)); $('qty').textContent = S.qty;
   if (S.cur && money(S.cur.price)) $('pPrice').textContent = S.qty > 1 ? money(S.cur.price) + ' × ' + S.qty + ' = ' + money(S.cur.price * S.qty) : money(S.cur.price);
+  renderCharge();
+}
+function r2(n) { return Math.round(n * 100) / 100; }
+function chargeInfo() {
+  var list = money(S.cur.price) ? Number(S.cur.price) * S.qty : null, a = S.adj;
+  if (a.t === 'free') return { amt: 0, why: 'Free / sample' };
+  if (a.t === 'pct' && list !== null) return { amt: r2(list * (1 - a.pct / 100)), why: a.pct + '% off' };
+  if (a.t === 'custom') {
+    var v = String(a.custom || '').trim();
+    if (v === '' || isNaN(Number(v)) || Number(v) < 0) return { amt: null, why: list === null ? 'No price set — enter the amount' : 'Enter the amount' };
+    return { amt: r2(Number(v)), why: list !== null && r2(Number(v)) === r2(list) ? '' : 'Custom price' };
+  }
+  return { amt: list, why: '' };
+}
+function renderCharge() {
+  if (!S.cur) return;
+  var c = chargeInfo();
+  $('chargeAmt').textContent = c.amt === null ? '—' : money(c.amt);
+  $('chargeWhy').textContent = c.why;
+  var key = S.adj.t === 'pct' ? 'p' + S.adj.pct : S.adj.t;
+  Array.prototype.forEach.call($('chips').children, function (b) { b.classList.toggle('on', b.getAttribute('data-t') === key); });
+  $('customRow').classList.toggle('hide', S.adj.t !== 'custom');
+}
+function setAdj(t, pct) { S.adj = { t: t, pct: pct, custom: S.adj.custom }; renderCharge(); if (t === 'custom') $('customAmt').focus(); }
+function toggleAdj() {
+  var open = $('adjPanel').classList.toggle('hide') === false;
+  $('adjToggle').textContent = open ? 'Hide' : 'Adjust price';
 }
 function choose(k) {
   S.who = S.staff[k]; store('nova_staff', S.who); hideErr();
@@ -299,13 +360,21 @@ function submit() {
   if (!S.who) { err('Tap your name first.'); return; }
   S.busy = true; $('logBtn').textContent = 'Saving…';
   var req = { mode:S.mode, productName:S.cur.name, qty:S.qty, staff:S.who, pin:S.pin };
+  var ci = null;
+  if (S.mode !== 'restock') {
+    ci = chargeInfo();
+    if (S.adj.t === 'custom' && ci.amt === null && String(S.adj.custom || '').trim() !== '') { S.busy = false; $('logBtn').textContent = 'Log sale'; err('Enter a valid amount to charge.'); return; }
+    var userNote = $('adjNote').value.trim();
+    req.charge = ci.amt;
+    req.note = [ci.why === 'No price set — enter the amount' || ci.why === 'Enter the amount' ? '' : ci.why, userNote].filter(Boolean).join(' - ');
+  }
   call('logEntry', req).then(function (r) {
     S.busy = false;
     S.last = { tab:r.tab, row:r.row, time:r.time, productName:S.cur.name, pin:S.pin };
     if (r.stock !== null && r.stock !== undefined) S.cur.stock = r.stock;
     var verb = S.mode === 'restock' ? 'Restocked' : 'Logged';
     $('dTitle').textContent = verb + ' ' + S.qty + ' × ' + S.cur.name;
-    var tot = (S.mode !== 'restock' && money(S.cur.price)) ? 'Charge ' + money(S.cur.price * S.qty) + ' · ' : '';
+    var tot = (ci && ci.amt !== null) ? 'Charge ' + money(ci.amt) + (ci.why ? ' (' + ci.why + ')' : '') + ' · ' : '';
     $('dSub').textContent = tot + (S.cur.stock !== null ? S.cur.stock + ' now in stock · ' : '') + 'by ' + S.who;
     $('undoLink').classList.remove('hide');
     show('done');
