@@ -47,6 +47,11 @@
   .tag.on { background:var(--stock-bg); color:var(--stock); }
   .tag.off { background:#f2f4f7; color:var(--muted); }
   .nm { display:flex; flex-direction:column; align-items:flex-start; }
+  .meta { display:flex; gap:8px; align-items:center; margin-top:4px; }
+  .meta .tag { margin-top:0; }
+  .pr { font-size:13px; font-weight:700; color:var(--ink); }
+  .bigprice { font-size:30px; font-weight:800; margin:6px 0 2px; }
+  .bigprice.none { font-size:15px; font-weight:600; color:var(--muted); }
   .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; }
   .pname { font-size:21px; font-weight:700; margin:2px 0 4px; }
   .lbl { font-size:13px; font-weight:600; color:var(--muted); margin:18px 0 8px; }
@@ -137,6 +142,7 @@
     <div class="card">
       <div class="sub" id="pCat"></div>
       <div class="pname" id="pName"></div>
+      <div class="bigprice" id="pPrice"></div>
       <span class="pill" id="pStock"></span>
 
       <div class="lbl" id="qtyLbl">Quantity</div>
@@ -177,6 +183,7 @@ var S = { mode:'sale', products:[], staff:[], cur:null, qty:1, who:null, pin:'',
 
 function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
 function $(id) { return document.getElementById(id); }
+function money(v) { return (v === null || v === undefined || v === '' || isNaN(Number(v))) ? '' : '$' + Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 }); }
 function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 
 function show(id) {
@@ -251,7 +258,8 @@ function grouped(filter, onclick) {
     return '<div class="cat">' + esc(c) + '</div>' + cats[c].map(function (i) {
       var p = S.products[i];
       var tag = p.barcode ? '<span class="tag on">Linked</span>' : '<span class="tag off">Not linked</span>';
-      return '<div class="item" onclick="' + onclick + '(' + i + ')"><span class="nm"><span>' + esc(p.name) + '</span>' + tag + '</span>' + stockPill(p) + '</div>';
+      var pr = money(p.price) ? '<span class="pr">' + money(p.price) + '</span>' : '';
+      return '<div class="item" onclick="' + onclick + '(' + i + ')"><span class="nm"><span>' + esc(p.name) + '</span><span class="meta">' + pr + tag + '</span></span>' + stockPill(p) + '</div>';
     }).join('');
   }).join('');
 }
@@ -264,6 +272,8 @@ function pick(i) {
   var p = S.cur;
   $('pName').textContent = p.name;
   $('pCat').textContent = p.category;
+  $('pPrice').textContent = money(p.price) || 'No price set';
+  $('pPrice').className = 'bigprice' + (money(p.price) ? '' : ' none');
   $('pStock').outerHTML = stockPill(p).replace('<span ', '<span id="pStock" ');
   $('qty').textContent = 1;
   $('qtyLbl').textContent = S.mode === 'restock' ? 'Quantity received' : 'Quantity';
@@ -275,7 +285,10 @@ function pick(i) {
   $('noStaff').textContent = S.staff.length ? '' : 'No staff yet — add names on the Staff tab of the sheet.';
   show('product');
 }
-function bump(d) { S.qty = Math.max(1, Math.min(500, S.qty + d)); $('qty').textContent = S.qty; }
+function bump(d) {
+  S.qty = Math.max(1, Math.min(500, S.qty + d)); $('qty').textContent = S.qty;
+  if (S.cur && money(S.cur.price)) $('pPrice').textContent = S.qty > 1 ? money(S.cur.price) + ' × ' + S.qty + ' = ' + money(S.cur.price * S.qty) : money(S.cur.price);
+}
 function choose(k) {
   S.who = S.staff[k]; store('nova_staff', S.who); hideErr();
   $('who').textContent = 'Logging as ' + S.who;
@@ -292,7 +305,8 @@ function submit() {
     if (r.stock !== null && r.stock !== undefined) S.cur.stock = r.stock;
     var verb = S.mode === 'restock' ? 'Restocked' : 'Logged';
     $('dTitle').textContent = verb + ' ' + S.qty + ' × ' + S.cur.name;
-    $('dSub').textContent = (S.cur.stock !== null ? S.cur.stock + ' now in stock · ' : '') + 'by ' + S.who;
+    var tot = (S.mode !== 'restock' && money(S.cur.price)) ? 'Charge ' + money(S.cur.price * S.qty) + ' · ' : '';
+    $('dSub').textContent = tot + (S.cur.stock !== null ? S.cur.stock + ' now in stock · ' : '') + 'by ' + S.who;
     $('undoLink').classList.remove('hide');
     show('done');
   }).catch(function (m) {
