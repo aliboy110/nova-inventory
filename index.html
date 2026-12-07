@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Nova Inventory</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Nova Inventory">
+<meta name="theme-color" content="#1f6feb">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<script src="html5-qrcode.min.js"></script>
+<style>
+  :root { --ink:#1d2433; --muted:#667085; --line:#e4e7ec; --bg:#f6f7f9; --card:#fff;
+          --sale:#1f6feb; --sale-bg:#e8f0fe; --stock:#1a7f4b; --stock-bg:#e6f4ec;
+          --warn:#b54708; --warn-bg:#fef0e6; --bad:#b42318; --bad-bg:#fdecea; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;
+         background:var(--bg); color:var(--ink); font-size:16px; }
+  .wrap { max-width:520px; margin:0 auto; padding:14px 16px 40px; }
+  header { display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; }
+  h1 { font-size:19px; margin:0; }
+  .sub { color:var(--muted); font-size:13px; }
+  .mode { display:flex; background:#e9ecf1; border-radius:12px; padding:4px; margin-bottom:14px; }
+  .mode button { flex:1; border:0; background:transparent; padding:11px; font-size:15px; font-weight:600;
+                 border-radius:9px; color:var(--muted); }
+  .mode button.on.sale { background:#fff; color:var(--sale); box-shadow:0 1px 2px rgba(0,0,0,.08); }
+  .mode button.on.restock { background:#fff; color:var(--stock); box-shadow:0 1px 2px rgba(0,0,0,.08); }
+  .big { width:100%; border:0; border-radius:14px; padding:20px; font-size:19px; font-weight:700; color:#fff;
+         background:var(--sale); display:flex; align-items:center; justify-content:center; gap:10px; }
+  body.restock .big { background:var(--stock); }
+  .ghost { width:100%; border:1px solid var(--line); background:#fff; border-radius:12px; padding:13px;
+           font-size:15px; font-weight:600; color:var(--ink); }
+  input[type=search] { width:100%; padding:14px; font-size:16px; border:1px solid var(--line); border-radius:12px;
+                       margin:14px 0 8px; background:#fff; }
+  .list { background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .cat { padding:8px 14px; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.04em;
+         color:var(--muted); background:#fafbfc; border-top:1px solid var(--line); }
+  .cat:first-child { border-top:0; }
+  .item { display:flex; justify-content:space-between; align-items:center; padding:14px; border-top:1px solid var(--line);
+          cursor:pointer; gap:10px; }
+  .item:active { background:#f2f4f7; }
+  .pill { font-size:13px; font-weight:600; padding:3px 9px; border-radius:20px; background:#f2f4f7; color:var(--muted);
+          white-space:nowrap; }
+  .pill.low { background:var(--warn-bg); color:var(--warn); }
+  .pill.out { background:var(--bad-bg); color:var(--bad); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; }
+  .pname { font-size:21px; font-weight:700; margin:2px 0 4px; }
+  .lbl { font-size:13px; font-weight:600; color:var(--muted); margin:18px 0 8px; }
+  .qty { display:flex; align-items:center; justify-content:center; gap:22px; }
+  .qty button { width:56px; height:56px; border-radius:50%; border:1px solid var(--line); background:#fff;
+                font-size:28px; font-weight:500; color:var(--ink); }
+  .qty .n { font-size:36px; font-weight:700; min-width:48px; text-align:center; }
+  .staff { display:grid; grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); gap:8px; }
+  .staff button { padding:14px 8px; border-radius:12px; border:1px solid var(--line); background:#fff; font-size:15px;
+                  font-weight:600; color:var(--ink); }
+  .staff button.on { border-color:var(--sale); background:var(--sale-bg); color:var(--sale); }
+  body.restock .staff button.on { border-color:var(--stock); background:var(--stock-bg); color:var(--stock); }
+  .row { display:flex; gap:10px; margin-top:20px; }
+  .row .ghost { flex:1; } .row .big { flex:2; padding:16px; font-size:17px; }
+  #reader { width:100%; border-radius:14px; overflow:hidden; background:#000; }
+  .msg { padding:12px 14px; border-radius:12px; font-size:15px; margin-bottom:12px; }
+  .msg.err { background:var(--bad-bg); color:var(--bad); }
+  .msg.info { background:var(--sale-bg); color:#174ea6; }
+  .done { text-align:center; padding:28px 18px; }
+  .check { width:64px; height:64px; border-radius:50%; background:var(--stock-bg); color:var(--stock); font-size:34px;
+           display:flex; align-items:center; justify-content:center; margin:0 auto 12px; }
+  .hide { display:none !important; }
+  .spin { text-align:center; color:var(--muted); padding:40px 0; }
+  .tiny { font-size:13px; color:var(--muted); text-align:center; margin-top:10px; }
+  a.link { color:var(--sale); font-weight:600; text-decoration:none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div><h1>Nova Inventory</h1><div class="sub" id="who"></div></div>
+  </header>
+
+  <div id="error" class="msg err hide"></div>
+
+  <!-- PIN -->
+  <section id="pinScreen" class="hide">
+    <div class="card">
+      <div class="pname">Enter PIN</div>
+      <input id="pinInput" type="password" inputmode="numeric" placeholder="PIN" style="width:100%;padding:14px;font-size:18px;border:1px solid var(--line);border-radius:12px;margin:12px 0;">
+      <button class="big" onclick="submitPin()">Continue</button>
+    </div>
+  </section>
+
+  <div id="loading" class="spin">Loading products…</div>
+
+  <!-- HOME -->
+  <section id="home" class="hide">
+    <div class="mode">
+      <button id="mSale" class="sale on" onclick="setMode('sale')">Sale / Taken</button>
+      <button id="mRestock" class="restock" onclick="setMode('restock')">Restock</button>
+    </div>
+    <button class="big" onclick="startScan()">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M11 8v8M15 8v8M18 8v8"/></svg>
+      Scan barcode
+    </button>
+    <input type="search" id="q" placeholder="Or search products…" oninput="renderList()">
+    <div class="list" id="list"></div>
+  </section>
+
+  <!-- SCANNER -->
+  <section id="scanner" class="hide">
+    <div id="scanMsg" class="msg info">Point the camera at the barcode.</div>
+    <div id="reader"></div>
+    <div class="row">
+      <button class="ghost" onclick="stopScan(); show('home')">Cancel</button>
+      <label class="ghost" style="text-align:center;position:relative;cursor:pointer;">Take photo instead
+        <input type="file" accept="image/*" capture="environment" style="position:absolute;width:1px;height:1px;opacity:0;" onchange="scanPhoto(this)">
+      </label>
+    </div>
+    <div id="photoReader" class="hide"></div>
+  </section>
+
+  <!-- UNKNOWN BARCODE -->
+  <section id="unknown" class="hide">
+    <div class="card">
+      <div class="pname">New barcode</div>
+      <div class="sub">Barcode <b id="unkCode"></b> isn't linked yet. Pick the product it belongs to — you only do this once.</div>
+      <input type="search" id="uq" placeholder="Search products…" oninput="renderUnknown()">
+      <div class="list" id="ulist"></div>
+      <div class="row"><button class="ghost" onclick="show('home')">Cancel</button></div>
+    </div>
+  </section>
+
+  <!-- PRODUCT -->
+  <section id="product" class="hide">
+    <div class="card">
+      <div class="sub" id="pCat"></div>
+      <div class="pname" id="pName"></div>
+      <span class="pill" id="pStock"></span>
+
+      <div class="lbl" id="qtyLbl">Quantity</div>
+      <div class="qty">
+        <button onclick="bump(-1)" aria-label="Less">−</button>
+        <div class="n" id="qty">1</div>
+        <button onclick="bump(1)" aria-label="More">+</button>
+      </div>
+
+      <div class="lbl">Who's logging this?</div>
+      <div class="staff" id="staff"></div>
+      <div class="tiny" id="noStaff"></div>
+
+      <div class="row">
+        <button class="ghost" onclick="show('home')">Back</button>
+        <button class="big" id="logBtn" onclick="submit()">Log sale</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- DONE -->
+  <section id="done" class="hide">
+    <div class="card done">
+      <div class="check">✓</div>
+      <div class="pname" id="dTitle"></div>
+      <div class="sub" id="dSub"></div>
+      <div class="row" style="flex-direction:column;">
+        <button class="big" onclick="startScan()">Scan next</button>
+        <button class="ghost" onclick="show('home')">Done</button>
+      </div>
+      <div class="tiny"><a href="#" class="link" id="undoLink" onclick="undo();return false;">Undo — that was a mistake</a></div>
+    </div>
+  </section>
+</div>
+
+<script>
+var S = { mode:'sale', products:[], staff:[], cur:null, qty:1, who:null, pin:'', last:null, scanner:null, busy:false };
+
+function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
+function $(id) { return document.getElementById(id); }
+function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+
+function show(id) {
+  ['pinScreen','loading','home','scanner','unknown','product','done'].forEach(function (s) { $(s).classList.toggle('hide', s !== id); });
+  if (id !== 'scanner') stopScan();
+  if (id === 'home') { $('q').value = ''; renderList(); }
+  hideErr();
+  window.scrollTo(0, 0);
+}
+function err(m) { var e = $('error'); e.textContent = m; e.classList.remove('hide'); window.scrollTo(0,0); }
+function hideErr() { $('error').classList.add('hide'); }
+
+// Backend: the Google Apps Script web app attached to the Inventory sheet.
+var API_URL = 'https://script.google.com/macros/s/AKfycbwkskNkThk5XvuxMarcMszggwhlLqvPMrwJoRl3cg68wRtGxgRrd2vAiXOI2j7Mhwf3/exec';
+function call(fn, arg) {
+  return fetch(API_URL, { method: 'POST', body: JSON.stringify({ fn: fn, arg: arg === undefined ? null : arg }) })
+    .then(function (r) { if (!r.ok) throw new Error('Server error (' + r.status + ')'); return r.json(); })
+    .then(function (d) { if (!d.ok) throw new Error(d.error || 'Something went wrong.'); return d.result; })
+    .catch(function (e) {
+      var m = e && e.message ? e.message : String(e);
+      if (/Failed to fetch|NetworkError|Load failed/i.test(m)) m = 'No connection to the sheet. Check your internet and try again.';
+      throw m;
+    });
+}
+
+// ---------- start ----------
+function init() {
+  S.who = store('nova_staff');
+  S.pin = store('nova_pin') || '';
+  call('needsPin').then(function (need) {
+    if (need && !S.pin) { show('pinScreen'); return; }
+    load();
+  }).catch(function (m) { $('loading').textContent = m; });
+}
+function submitPin() { S.pin = $('pinInput').value.trim(); load(); }
+function load() {
+  show('loading');
+  call('getData', S.pin).then(function (d) {
+    store('nova_pin', S.pin);
+    S.products = d.products; S.staff = d.staff;
+    $('who').textContent = S.who ? 'Logging as ' + S.who : '';
+    show('home');
+  }).catch(function (m) {
+    if (/PIN/.test(m)) { S.pin = ''; store('nova_pin', ''); show('pinScreen'); err(m); }
+    else { $('loading').textContent = m; }
+  });
+}
+
+function setMode(m) {
+  S.mode = m;
+  document.body.classList.toggle('restock', m === 'restock');
+  $('mSale').classList.toggle('on', m === 'sale');
+  $('mRestock').classList.toggle('on', m === 'restock');
+}
+
+// ---------- list ----------
+function stockPill(p) {
+  if (p.stock === null || isNaN(p.stock)) return '<span class="pill">—</span>';
+  var cls = p.stock <= 0 ? 'out' : (p.min !== null && p.stock <= p.min ? 'low' : '');
+  return '<span class="pill ' + cls + '">' + p.stock + ' left</span>';
+}
+function grouped(filter, onclick) {
+  var q = (filter || '').toLowerCase();
+  var cats = {};
+  S.products.forEach(function (p, i) {
+    if (q && p.name.toLowerCase().indexOf(q) === -1 && p.category.toLowerCase().indexOf(q) === -1) return;
+    (cats[p.category || 'Other'] = cats[p.category || 'Other'] || []).push(i);
+  });
+  var keys = Object.keys(cats).sort();
+  if (!keys.length) return '<div class="item" style="cursor:default;color:var(--muted)">No products match.</div>';
+  return keys.map(function (c) {
+    return '<div class="cat">' + esc(c) + '</div>' + cats[c].map(function (i) {
+      var p = S.products[i];
+      return '<div class="item" onclick="' + onclick + '(' + i + ')"><span>' + esc(p.name) + '</span>' + stockPill(p) + '</div>';
+    }).join('');
+  }).join('');
+}
+function renderList() { $('list').innerHTML = grouped($('q').value, 'pick'); }
+function renderUnknown() { $('ulist').innerHTML = grouped($('uq').value, 'linkTo'); }
+
+// ---------- product ----------
+function pick(i) {
+  S.cur = S.products[i]; S.qty = 1;
+  var p = S.cur;
+  $('pName').textContent = p.name;
+  $('pCat').textContent = p.category;
+  $('pStock').outerHTML = stockPill(p).replace('<span ', '<span id="pStock" ');
+  $('qty').textContent = 1;
+  $('qtyLbl').textContent = S.mode === 'restock' ? 'Quantity received' : 'Quantity';
+  $('logBtn').textContent = S.mode === 'restock' ? 'Log restock' : 'Log sale';
+  if (S.staff.indexOf(S.who) === -1) S.who = null;
+  $('staff').innerHTML = S.staff.map(function (n, k) {
+    return '<button class="' + (n === S.who ? 'on' : '') + '" onclick="choose(' + k + ')">' + esc(n) + '</button>';
+  }).join('');
+  $('noStaff').textContent = S.staff.length ? '' : 'No staff yet — add names on the Staff tab of the sheet.';
+  show('product');
+}
+function bump(d) { S.qty = Math.max(1, Math.min(500, S.qty + d)); $('qty').textContent = S.qty; }
+function choose(k) {
+  S.who = S.staff[k]; store('nova_staff', S.who); hideErr();
+  $('who').textContent = 'Logging as ' + S.who;
+  Array.prototype.forEach.call($('staff').children, function (b, j) { b.classList.toggle('on', j === k); });
+}
+function submit() {
+  if (S.busy) return;
+  if (!S.who) { err('Tap your name first.'); return; }
+  S.busy = true; $('logBtn').textContent = 'Saving…';
+  var req = { mode:S.mode, productName:S.cur.name, qty:S.qty, staff:S.who, pin:S.pin };
+  call('logEntry', req).then(function (r) {
+    S.busy = false;
+    S.last = { tab:r.tab, row:r.row, time:r.time, productName:S.cur.name, pin:S.pin };
+    if (r.stock !== null && r.stock !== undefined) S.cur.stock = r.stock;
+    var verb = S.mode === 'restock' ? 'Restocked' : 'Logged';
+    $('dTitle').textContent = verb + ' ' + S.qty + ' × ' + S.cur.name;
+    $('dSub').textContent = (S.cur.stock !== null ? S.cur.stock + ' now in stock · ' : '') + 'by ' + S.who;
+    $('undoLink').classList.remove('hide');
+    show('done');
+  }).catch(function (m) {
+    S.busy = false; $('logBtn').textContent = S.mode === 'restock' ? 'Log restock' : 'Log sale'; err(m);
+  });
+}
+function undo() {
+  if (!S.last || S.busy) return;
+  S.busy = true;
+  call('undoEntry', S.last).then(function () {
+    S.busy = false; S.last = null;
+    $('dTitle').textContent = 'Undone';
+    $('dSub').textContent = 'That entry was removed from the sheet.';
+    $('undoLink').classList.add('hide');
+    call('getData', S.pin).then(function (d) { S.products = d.products; S.staff = d.staff; }).catch(function(){});
+  }).catch(function (m) { S.busy = false; err(m); });
+}
+
+// ---------- scanning ----------
+var FORMATS = null;
+function formats() {
+  if (FORMATS || typeof Html5QrcodeSupportedFormats === 'undefined') return FORMATS;
+  var F = Html5QrcodeSupportedFormats;
+  FORMATS = [F.UPC_A, F.UPC_E, F.EAN_13, F.EAN_8, F.CODE_128, F.CODE_39, F.QR_CODE];
+  return FORMATS;
+}
+function startScan() {
+  show('scanner');
+  $('scanMsg').className = 'msg info'; $('scanMsg').textContent = 'Point the camera at the barcode.';
+  if (typeof Html5Qrcode === 'undefined') { scanFail('Scanner did not load. Use "Take photo instead" or search.'); return; }
+  try {
+    S.scanner = new Html5Qrcode('reader', { formatsToSupport: formats(), verbose: false });
+    S.scanner.start({ facingMode: 'environment' },
+      { fps: 12, qrbox: function (w, h) { return { width: Math.floor(w * 0.85), height: Math.floor(Math.min(h, w) * 0.45) }; } },
+      function (code) { stopScan(); handleCode(code); },
+      function () {}
+    ).catch(function () { scanFail('Camera blocked here. Tap "Take photo instead" below.'); });
+  } catch (e) { scanFail('Camera not available. Tap "Take photo instead" below.'); }
+}
+function scanFail(m) { $('scanMsg').className = 'msg err'; $('scanMsg').textContent = m; }
+function stopScan() {
+  var s = S.scanner; S.scanner = null;
+  if (s) { try { s.stop().then(function(){ try { s.clear(); } catch(e){} }).catch(function(){}); } catch (e) {} }
+}
+function scanPhoto(input) {
+  var f = input.files && input.files[0]; input.value = '';
+  if (!f) return;
+  stopScan();
+  $('scanMsg').className = 'msg info'; $('scanMsg').textContent = 'Reading photo…';
+  var r = new Html5Qrcode('photoReader', { formatsToSupport: formats(), verbose: false });
+  r.scanFile(f, false).then(handleCode).catch(function () {
+    scanFail('Couldn\'t read a barcode in that photo. Get closer, keep it flat, and try again.');
+  });
+}
+function norm(c) { return String(c || '').replace(/\s+/g, '').replace(/^0+/, ''); }
+function handleCode(code) {
+  var n = norm(code);
+  var i = S.products.findIndex(function (p) { return p.barcode && norm(p.barcode) === n; });
+  if (i > -1) { pick(i); return; }
+  S.pendingCode = String(code).replace(/\s+/g, '');
+  $('unkCode').textContent = S.pendingCode;
+  $('uq').value = '';
+  renderUnknown();
+  show('unknown');
+}
+function linkTo(i) {
+  if (S.busy) return;
+  var p = S.products[i];
+  S.busy = true;
+  call('linkBarcode', { barcode:S.pendingCode, productName:p.name, pin:S.pin }).then(function (prods) {
+    S.busy = false; S.products = prods;
+    var j = prods.findIndex(function (x) { return x.name === p.name; });
+    pick(j);
+  }).catch(function (m) { S.busy = false; err(m); });
+}
+
+init();
+</script>
+</body>
+</html>
